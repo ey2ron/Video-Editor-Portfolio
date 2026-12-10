@@ -3,7 +3,6 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "packageManager": "yarn@4.9.4",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },

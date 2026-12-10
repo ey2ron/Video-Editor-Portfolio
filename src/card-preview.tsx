@@ -7,7 +7,7 @@ export default function CardPreview({ project, enabled }: { project: Project; en
 
   useEffect(() => {
     const video = ref.current
-    if (!video || !source || !enabled) return
+    if (!video || !source || !enabled || typeof IntersectionObserver === 'undefined') return
 
     let visible = false
     const syncPlayback = () => {

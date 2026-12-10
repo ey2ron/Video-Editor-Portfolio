@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CSSProperties, MouseEvent } from 'react'
+import type { CSSProperties, MouseEvent, RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import CardPreview from './card-preview'
 import Gallery from './gallery'
 import ProjectedGallery from './projected-gallery'
+import Showcase from './showcase'
+import profileAvatar from './assets/profile-avatar.jpg'
 import { advanceOrbit, DEAL_TIME, REVEAL_TIME } from './ring-motion'
 import type { GalleryState } from './ring-motion'
 import { EMPTY_CARD_COLOR, galleryCards, media, profile, projects } from './content'
@@ -11,6 +14,8 @@ import type { Project } from './content'
 const LAST = galleryCards.length - 1
 const GALLERY_BACKGROUND = media('gasadalur-poster.jpg')
 const WATERFALL_LOOP = media('gasadalur-loop.mp4')
+const SHOWCASE_POSITION = 'portfolio:showcase-position'
+const socialLinks = profile.socials.filter(({ href }) => href)
 const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const frame = () => window.dispatchEvent(new Event('kentsar:frame'))
 const clamp = (value: number) => Math.max(0, Math.min(1, value))
@@ -26,10 +31,11 @@ function readImage(url: string, ready: () => void) {
   })
 }
 
-function ProjectDialog({ project, onClose, immediate }: {
-  project: Project | null
+function ProjectDialog({ project, onClose, immediate, videoRef }: {
+  project: Project
   onClose: () => void
   immediate: boolean
+  videoRef: RefObject<HTMLVideoElement | null>
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
@@ -39,7 +45,7 @@ function ProjectDialog({ project, onClose, immediate }: {
 
   useEffect(() => {
     const element = dialog.current
-    if (!element || !project) return
+    if (!element) return
     lastFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     element.showModal()
     closeButton.current?.focus({ preventScroll: true })
@@ -52,6 +58,7 @@ function ProjectDialog({ project, onClose, immediate }: {
 
   const dismiss = () => {
     if (closing) return
+    videoRef.current?.pause()
     if (immediate) {
       onClose()
       return
@@ -63,7 +70,6 @@ function ProjectDialog({ project, onClose, immediate }: {
     }, 180)
   }
 
-  if (!project) return null
   return (
     <dialog
       ref={dialog}
@@ -77,7 +83,10 @@ function ProjectDialog({ project, onClose, immediate }: {
         <div className="dialog-media">
           {project.video
             ? <video className={project.showFullVideo ? 'video-contain' : undefined}
-                src={project.video} poster={project.image} controls playsInline aria-label={project.title} />
+                ref={videoRef} poster={project.image} controls playsInline aria-label={project.title}>
+                {project.flacVideo && <source {...project.flacVideo} />}
+                <source src={project.video} type="video/mp4" />
+              </video>
             : <img src={project.image} alt={project.alt} />}
         </div>
         <div className="dialog-copy">
@@ -96,7 +105,17 @@ export default function App() {
   const [webglError, setWebglError] = useState('')
   const [posters, setPosters] = useState<HTMLImageElement[] | null>(null)
   const [percent, setPercent] = useState(0)
-  const [phase, setPhase] = useState<'deal' | 'reveal' | 'ready'>(motion.matches || window.scrollY > 12 ? 'ready' : 'deal')
+  const [showcasePosition] = useState(() => {
+    const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
+    if (navigation?.type !== 'reload') return 0
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(SHOWCASE_POSITION) ?? 'null')
+      return saved?.url === window.location.href && Number.isFinite(saved.y) ? Number(saved.y) : 0
+    } catch {
+      return 0
+    }
+  })
+  const [phase, setPhase] = useState<'deal' | 'reveal' | 'ready'>(motion.matches || showcasePosition > 0 || window.scrollY > 12 ? 'ready' : 'deal')
   const [framed, setFramed] = useState(false)
   const [captionIndex, setCaptionIndex] = useState<number | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
@@ -105,6 +124,7 @@ export default function App() {
   const sticky = useRef<HTMLDivElement>(null)
   const stageSlot = useRef<HTMLDivElement>(null)
   const backgroundVideo = useRef<HTMLVideoElement>(null)
+  const projectVideo = useRef<HTMLVideoElement>(null)
   const exploreLink = useRef<HTMLAnchorElement>(null)
   const phaseRef = useRef(phase)
   const postersReady = useRef(false)
@@ -115,8 +135,24 @@ export default function App() {
     finished: phase === 'ready', visible: true,
     hovered: null, orbitAngle: 0, orbitRamp: 0,
   })
-  const fallback = reduced
+  const fallback = reduced || typeof IntersectionObserver === 'undefined'
   const canBrowse = fallback || phase === 'ready'
+
+  useLayoutEffect(() => {
+    if (showcasePosition > 0) window.scrollTo(0, showcasePosition)
+    const savePosition = () => {
+      const bounds = document.getElementById('showcase')?.getBoundingClientRect()
+      try {
+        if (bounds && bounds.top < window.innerHeight && bounds.bottom > 0) {
+          sessionStorage.setItem(SHOWCASE_POSITION, JSON.stringify({ url: window.location.href, y: window.scrollY }))
+        } else {
+          sessionStorage.removeItem(SHOWCASE_POSITION)
+        }
+      } catch { /* Keep native scroll restoration when storage is unavailable. */ }
+    }
+    window.addEventListener('pagehide', savePosition)
+    return () => window.removeEventListener('pagehide', savePosition)
+  }, [showcasePosition])
 
   useLayoutEffect(() => {
     if (canBrowse) return
@@ -358,7 +394,9 @@ export default function App() {
   const select = useCallback((index: number) => {
     if (!galleryCards[index] || state.current.selected !== null) return
     state.current.selected = index
-    setSelected(index)
+    // Mount the player before the card click's user activation expires.
+    flushSync(() => setSelected(index))
+    void projectVideo.current?.play().catch(() => {})
     frame()
   }, [])
   const close = useCallback(() => {
@@ -465,22 +503,34 @@ export default function App() {
           )}
         </div>
       </section>
+      <Showcase inert={!canBrowse} />
       <section className="about" id="about" aria-labelledby="about-title" inert={!canBrowse}>
         <div className="about-inner">
-          <div>
-            <p className="eyebrow">About the owner</p>
-            <h2 id="about-title">{profile.name}<em>.</em></h2>
-            <p className="about-copy">{profile.about}</p>
+          <div className="about-portrait">
+            <img src={profileAvatar} alt="" width={384} height={384} loading="lazy" />
           </div>
-          <div id="contact" className="contact">
-            <h3>Contact</h3>
-            <a href={`mailto:${profile.email}`}>{profile.email}</a>
-            <p>Sample contact address</p>
+          <div className="about-profile">
+            <h2 id="about-title">{profile.name}</h2>
+            <p className="eyebrow">{profile.role}</p>
+            <p className="about-copy">{profile.about}</p>
+            <div id="contact" className="about-contact">
+              <a href={`mailto:${profile.email}`}>{profile.email}</a>
+              {socialLinks.length > 0 && (
+                <ul className="about-socials" aria-label="Social profiles">
+                  {socialLinks.map(({ label, href }) => (
+                    <li key={label}><a href={href}>{label}</a></li>
+                  ))}
+                </ul>
+              )}
+              {profile.resumeUrl && <a className="about-resume" href={profile.resumeUrl}>View Résumé</a>}
+            </div>
           </div>
         </div>
         <footer><span>{profile.brand} {profile.suffix}</span><a href="#work">Back to work</a></footer>
       </section>
-      {selected !== null && <ProjectDialog project={projects[selected]} onClose={close} immediate={reduced} />}
+      {selected !== null && (
+        <ProjectDialog project={projects[selected]} onClose={close} immediate={reduced} videoRef={projectVideo} />
+      )}
     </div>
   )
 }

@@ -4,14 +4,6 @@ node_modules/
 /.vite/
 *.tsbuildinfo
 
-# Yarn's generated files
-/.yarn/*
-!/.yarn/patches/
-!/.yarn/plugins/
-!/.yarn/releases/
-!/.yarn/versions/
-/.pnp.*
-
 # Local configuration and logs
 .env
 .env.*
@@ -19,11 +11,6 @@ node_modules/
 !.env.*.example
 *.local
 *.log
-
-# Generated Drive inventory and Python cache
-/drive-folder-source.html
-/drive-scrape/
-__pycache__/
 
 # OS metadata
 .DS_Store
