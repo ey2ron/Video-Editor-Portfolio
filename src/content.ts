@@ -68,6 +68,6 @@ export const profile = {
     { label: 'Facebook', href: '' },
     { label: 'LinkedIn', href: '' },
     { label: 'YouTube', href: '' },
-  ],
+  ] as const,
   resumeUrl: '',
 }

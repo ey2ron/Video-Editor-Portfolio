@@ -419,7 +419,16 @@ button.projected-card:hover { filter: brightness(1.09); }
 }
 .about-contact a { text-decoration: underline; overflow-wrap: anywhere; }
 .about-contact a:hover { color: var(--color-rust); }
-.about-socials { display: flex; flex-wrap: wrap; gap: .55rem 1.25rem; font-size: .9rem; }
+.about-socials { display: flex; flex-wrap: wrap; gap: .55rem; }
+.about-socials li > :is(a, span) {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid #a7978966;
+  border-radius: .45rem;
+}
+.about-socials svg { width: 1.25rem; height: 1.25rem; }
 .about-contact .about-resume {
   padding: .6rem 1.05rem;
   border-radius: .35rem;
